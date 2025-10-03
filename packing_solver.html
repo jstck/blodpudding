@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2D Packing Problem Solver</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f0f0f0;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        h1 {
+            color: #333;
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .canvas-container {
+            display: flex;
+            justify-content: center;
+            margin-bottom: 20px;
+        }
+
+        canvas {
+            border: 2px solid #333;
+            cursor: crosshair;
+            background: #fafafa;
+        }
+
+        .controls {
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+            flex-wrap: wrap;
+            margin-bottom: 20px;
+        }
+
+        button {
+            padding: 10px 20px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+
+        button:hover {
+            background: #0056b3;
+        }
+
+        .info {
+            text-align: center;
+            color: #666;
+            margin-top: 20px;
+        }
+
+        .stats {
+            display: flex;
+            justify-content: center;
+            gap: 30px;
+            margin-top: 20px;
+            font-weight: bold;
+        }
+
+        .stat-item {
+            text-align: center;
+        }
+
+        .stat-value {
+            font-size: 24px;
+            color: #007bff;
+        }
+
+        .stat-label {
+            font-size: 14px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>2D Packing Problem Solver</h1>
+        <p class="info">Drag semicircles to move, right-click to rotate, scroll wheel to fine-tune rotation. Shapes cannot overlap. The blue circle shows the smallest enclosing circle.</p>
+
+        <div class="canvas-container">
+            <canvas id="packingCanvas" width="800" height="600"></canvas>
+        </div>
+
+        <div class="controls">
+            <button onclick="resetPositions()">Reset Positions</button>
+            <button onclick="randomizePositions()">Randomize</button>
+            <button onclick="autoOptimize()">Auto Optimize</button>
+        </div>
+
+        <div class="stats">
+            <div class="stat-item">
+                <div class="stat-value" id="enclosingRadius">0.00</div>
+                <div class="stat-label">Enclosing Radius</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value" id="efficiency">0.00%</div>
+                <div class="stat-label">Packing Efficiency</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('packingCanvas');
+        const ctx = canvas.getContext('2d');
+
+        const SEMICIRCLE_RADIUS = 50;
+        const SCALE = 50;
+
+        let semicircles = [
+            { x: 200, y: 300, angle: 0, dragging: false },
+            { x: 400, y: 300, angle: Math.PI, dragging: false },
+            { x: 600, y: 300, angle: Math.PI/2, dragging: false }
+        ];
+
+        let dragOffset = { x: 0, y: 0 };
+        let dragIndex = -1;
+        let rotatingIndex = -1;
+        let lastMousePos = { x: 0, y: 0 };
+
+        function drawSemicircle(x, y, radius, angle, color = '#ff6b6b', showRotationHandle = false) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(angle);
+
+            ctx.beginPath();
+            ctx.arc(0, 0, radius, 0, Math.PI);
+            ctx.closePath();
+            ctx.fillStyle = color;
+            ctx.fill();
+            ctx.strokeStyle = '#333';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(-radius, 0);
+            ctx.lineTo(radius, 0);
+            ctx.strokeStyle = '#333';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            if (showRotationHandle) {
+                ctx.beginPath();
+                ctx.arc(0, -radius * 0.7, 5, 0, 2 * Math.PI);
+                ctx.fillStyle = '#007bff';
+                ctx.fill();
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+
+            ctx.restore();
+        }
+
+        function drawEnclosingCircle(centerX, centerY, radius) {
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, radius, 0, 2 * Math.PI);
+            ctx.strokeStyle = '#007bff';
+            ctx.lineWidth = 3;
+            ctx.setLineDash([5, 5]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+        }
+
+        function getPointsOnSemicircle(x, y, radius, angle, numPoints = 20) {
+            const points = [];
+            for (let i = 0; i <= numPoints; i++) {
+                const theta = (i / numPoints) * Math.PI;
+                const px = x + radius * Math.cos(theta + angle);
+                const py = y + radius * Math.sin(theta + angle);
+                points.push({ x: px, y: py });
+            }
+
+            const startX = x + radius * Math.cos(angle);
+            const startY = y + radius * Math.sin(angle);
+            const endX = x + radius * Math.cos(angle + Math.PI);
+            const endY = y + radius * Math.sin(angle + Math.PI);
+            points.push({ x: startX, y: startY });
+            points.push({ x: endX, y: endY });
+
+            return points;
+        }
+
+        function calculateSmallestEnclosingCircle() {
+            let allPoints = [];
+
+            semicircles.forEach(semi => {
+                const points = getPointsOnSemicircle(semi.x, semi.y, SEMICIRCLE_RADIUS, semi.angle);
+                allPoints = allPoints.concat(points);
+            });
+
+            if (allPoints.length === 0) return { x: 0, y: 0, radius: 0 };
+
+            let minX = allPoints[0].x, maxX = allPoints[0].x;
+            let minY = allPoints[0].y, maxY = allPoints[0].y;
+
+            allPoints.forEach(point => {
+                minX = Math.min(minX, point.x);
+                maxX = Math.max(maxX, point.x);
+                minY = Math.min(minY, point.y);
+                maxY = Math.max(maxY, point.y);
+            });
+
+            let centerX = (minX + maxX) / 2;
+            let centerY = (minY + maxY) / 2;
+            let radius = 0;
+
+            allPoints.forEach(point => {
+                const dist = Math.sqrt((point.x - centerX) ** 2 + (point.y - centerY) ** 2);
+                radius = Math.max(radius, dist);
+            });
+
+            let improved = true;
+            while (improved) {
+                improved = false;
+                const step = 1;
+
+                for (let dx = -step; dx <= step; dx += step) {
+                    for (let dy = -step; dy <= step; dy += step) {
+                        if (dx === 0 && dy === 0) continue;
+
+                        const newCenterX = centerX + dx;
+                        const newCenterY = centerY + dy;
+                        let newRadius = 0;
+
+                        allPoints.forEach(point => {
+                            const dist = Math.sqrt((point.x - newCenterX) ** 2 + (point.y - newCenterY) ** 2);
+                            newRadius = Math.max(newRadius, dist);
+                        });
+
+                        if (newRadius < radius) {
+                            centerX = newCenterX;
+                            centerY = newCenterY;
+                            radius = newRadius;
+                            improved = true;
+                        }
+                    }
+                }
+            }
+
+            return { x: centerX, y: centerY, radius: radius };
+        }
+
+        function updateStats() {
+            const enclosing = calculateSmallestEnclosingCircle();
+            const enclosingRadiusElement = document.getElementById('enclosingRadius');
+            const efficiencyElement = document.getElementById('efficiency');
+
+            const actualRadius = enclosing.radius / SCALE;
+            enclosingRadiusElement.textContent = actualRadius.toFixed(2);
+
+            const semicircleArea = 3 * (Math.PI * 1 * 1) / 2;
+            const enclosingArea = Math.PI * actualRadius * actualRadius;
+            const efficiency = enclosingArea > 0 ? (semicircleArea / enclosingArea) * 100 : 0;
+            efficiencyElement.textContent = efficiency.toFixed(1) + '%';
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            const enclosing = calculateSmallestEnclosingCircle();
+            if (enclosing.radius > 0) {
+                drawEnclosingCircle(enclosing.x, enclosing.y, enclosing.radius);
+            }
+
+            semicircles.forEach((semi, index) => {
+                let color = '#ff6b6b';
+                if (semi.dragging) color = '#ff4757';
+                else if (rotatingIndex === index) color = '#ffa502';
+
+                const showHandle = rotatingIndex === index;
+                drawSemicircle(semi.x, semi.y, SEMICIRCLE_RADIUS, semi.angle, color, showHandle);
+            });
+
+            updateStats();
+        }
+
+        function getMousePos(e) {
+            const rect = canvas.getBoundingClientRect();
+            return {
+                x: e.clientX - rect.left,
+                y: e.clientY - rect.top
+            };
+        }
+
+        function isPointInSemicircle(px, py, semi) {
+            const dx = px - semi.x;
+            const dy = py - semi.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+
+            if (distance > SEMICIRCLE_RADIUS) return false;
+
+            const angle = Math.atan2(dy, dx);
+            let relativeAngle = angle - semi.angle;
+
+            while (relativeAngle < 0) relativeAngle += 2 * Math.PI;
+            while (relativeAngle > 2 * Math.PI) relativeAngle -= 2 * Math.PI;
+
+            return relativeAngle <= Math.PI;
+        }
+
+        function checkSemicircleOverlap(semi1, semi2) {
+            const points1 = getPointsOnSemicircle(semi1.x, semi1.y, SEMICIRCLE_RADIUS, semi1.angle, 30);
+            const points2 = getPointsOnSemicircle(semi2.x, semi2.y, SEMICIRCLE_RADIUS, semi2.angle, 30);
+
+            for (let point of points1) {
+                if (isPointInSemicircle(point.x, point.y, semi2)) {
+                    return true;
+                }
+            }
+
+            for (let point of points2) {
+                if (isPointInSemicircle(point.x, point.y, semi1)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        function hasAnyOverlap(semicircles) {
+            for (let i = 0; i < semicircles.length; i++) {
+                for (let j = i + 1; j < semicircles.length; j++) {
+                    if (checkSemicircleOverlap(semicircles[i], semicircles[j])) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        function isValidPosition(testSemi, index, semicircles) {
+            for (let i = 0; i < semicircles.length; i++) {
+                if (i !== index && checkSemicircleOverlap(testSemi, semicircles[i])) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        canvas.addEventListener('mousedown', (e) => {
+            const pos = getMousePos(e);
+            lastMousePos = pos;
+
+            if (e.button === 2) {
+                for (let i = semicircles.length - 1; i >= 0; i--) {
+                    if (isPointInSemicircle(pos.x, pos.y, semicircles[i])) {
+                        rotatingIndex = i;
+                        canvas.style.cursor = 'crosshair';
+                        draw();
+                        e.preventDefault();
+                        return;
+                    }
+                }
+            } else if (e.button === 0) {
+                for (let i = semicircles.length - 1; i >= 0; i--) {
+                    if (isPointInSemicircle(pos.x, pos.y, semicircles[i])) {
+                        dragIndex = i;
+                        semicircles[i].dragging = true;
+                        dragOffset.x = pos.x - semicircles[i].x;
+                        dragOffset.y = pos.y - semicircles[i].y;
+                        canvas.style.cursor = 'grabbing';
+                        break;
+                    }
+                }
+            }
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+            const pos = getMousePos(e);
+
+            if (dragIndex >= 0) {
+                const originalX = semicircles[dragIndex].x;
+                const originalY = semicircles[dragIndex].y;
+
+                semicircles[dragIndex].x = pos.x - dragOffset.x;
+                semicircles[dragIndex].y = pos.y - dragOffset.y;
+
+                semicircles[dragIndex].x = Math.max(SEMICIRCLE_RADIUS, Math.min(canvas.width - SEMICIRCLE_RADIUS, semicircles[dragIndex].x));
+                semicircles[dragIndex].y = Math.max(SEMICIRCLE_RADIUS, Math.min(canvas.height - SEMICIRCLE_RADIUS, semicircles[dragIndex].y));
+
+                if (!isValidPosition(semicircles[dragIndex], dragIndex, semicircles)) {
+                    semicircles[dragIndex].x = originalX;
+                    semicircles[dragIndex].y = originalY;
+                }
+
+                draw();
+            } else if (rotatingIndex >= 0) {
+                const semi = semicircles[rotatingIndex];
+                const dx = pos.x - semi.x;
+                const dy = pos.y - semi.y;
+                const newAngle = Math.atan2(dy, dx) + Math.PI/2;
+
+                const originalAngle = semi.angle;
+                semi.angle = newAngle;
+
+                if (!isValidPosition(semi, rotatingIndex, semicircles)) {
+                    semi.angle = originalAngle;
+                }
+
+                draw();
+            } else {
+                let hovering = false;
+                for (let i = 0; i < semicircles.length; i++) {
+                    if (isPointInSemicircle(pos.x, pos.y, semicircles[i])) {
+                        hovering = true;
+                        break;
+                    }
+                }
+                canvas.style.cursor = hovering ? 'grab' : 'crosshair';
+            }
+
+            lastMousePos = pos;
+        });
+
+        canvas.addEventListener('mouseup', (e) => {
+            if (dragIndex >= 0) {
+                semicircles[dragIndex].dragging = false;
+                dragIndex = -1;
+                canvas.style.cursor = 'crosshair';
+                draw();
+            }
+            if (rotatingIndex >= 0) {
+                rotatingIndex = -1;
+                canvas.style.cursor = 'crosshair';
+                draw();
+            }
+        });
+
+        canvas.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+        });
+
+        canvas.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const pos = getMousePos(e);
+
+            for (let i = 0; i < semicircles.length; i++) {
+                if (isPointInSemicircle(pos.x, pos.y, semicircles[i])) {
+                    const originalAngle = semicircles[i].angle;
+                    const rotationSpeed = 0.1;
+                    semicircles[i].angle += e.deltaY > 0 ? rotationSpeed : -rotationSpeed;
+
+                    if (!isValidPosition(semicircles[i], i, semicircles)) {
+                        semicircles[i].angle = originalAngle;
+                    }
+
+                    draw();
+                    break;
+                }
+            }
+        });
+
+        function resetPositions() {
+            semicircles = [
+                { x: 200, y: 300, angle: 0, dragging: false },
+                { x: 400, y: 300, angle: Math.PI, dragging: false },
+                { x: 600, y: 300, angle: Math.PI/2, dragging: false }
+            ];
+            draw();
+        }
+
+        function randomizePositions() {
+            const maxAttempts = 1000;
+
+            for (let i = 0; i < semicircles.length; i++) {
+                let attempts = 0;
+                let validPosition = false;
+
+                while (!validPosition && attempts < maxAttempts) {
+                    const testSemi = {
+                        x: SEMICIRCLE_RADIUS + Math.random() * (canvas.width - 2 * SEMICIRCLE_RADIUS),
+                        y: SEMICIRCLE_RADIUS + Math.random() * (canvas.height - 2 * SEMICIRCLE_RADIUS),
+                        angle: Math.random() * 2 * Math.PI,
+                        dragging: false
+                    };
+
+                    if (isValidPosition(testSemi, i, semicircles)) {
+                        semicircles[i] = testSemi;
+                        validPosition = true;
+                    }
+                    attempts++;
+                }
+            }
+            draw();
+        }
+
+        function autoOptimize() {
+            const iterations = 2000;
+            let bestConfig = JSON.parse(JSON.stringify(semicircles));
+            let bestRadius = calculateSmallestEnclosingCircle().radius;
+
+            for (let i = 0; i < iterations; i++) {
+                const testConfig = JSON.parse(JSON.stringify(bestConfig));
+
+                const changeIndex = Math.floor(Math.random() * testConfig.length);
+                const originalSemi = JSON.parse(JSON.stringify(testConfig[changeIndex]));
+
+                testConfig[changeIndex].x += (Math.random() - 0.5) * 30;
+                testConfig[changeIndex].y += (Math.random() - 0.5) * 30;
+                testConfig[changeIndex].angle += (Math.random() - 0.5) * 1;
+
+                testConfig[changeIndex].x = Math.max(SEMICIRCLE_RADIUS, Math.min(canvas.width - SEMICIRCLE_RADIUS, testConfig[changeIndex].x));
+                testConfig[changeIndex].y = Math.max(SEMICIRCLE_RADIUS, Math.min(canvas.height - SEMICIRCLE_RADIUS, testConfig[changeIndex].y));
+
+                if (!hasAnyOverlap(testConfig)) {
+                    semicircles = testConfig;
+                    const testRadius = calculateSmallestEnclosingCircle().radius;
+
+                    if (testRadius < bestRadius) {
+                        bestConfig = JSON.parse(JSON.stringify(testConfig));
+                        bestRadius = testRadius;
+                    }
+                } else {
+                    testConfig[changeIndex] = originalSemi;
+                }
+
+                if (i % 100 === 0) {
+                    semicircles = JSON.parse(JSON.stringify(bestConfig));
+                    draw();
+                }
+            }
+
+            semicircles = bestConfig;
+            draw();
+        }
+
+        draw();
+    </script>
+</body>
+</html>

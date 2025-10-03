@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Constrained Semicircle Packing</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-top: 0;
+        }
+        .controls {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f9f9f9;
+            border-radius: 4px;
+        }
+        .control-group {
+            margin: 10px 0;
+        }
+        label {
+            display: inline-block;
+            width: 150px;
+            font-weight: bold;
+        }
+        input[type="range"] {
+            width: 300px;
+            vertical-align: middle;
+        }
+        .value {
+            display: inline-block;
+            width: 80px;
+            text-align: right;
+            font-family: monospace;
+        }
+        input[type="number"] {
+            width: 100px;
+            padding: 5px;
+            font-family: monospace;
+            font-size: 14px;
+        }
+        .input-group {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .btn-group {
+            display: inline-flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .btn-group button {
+            padding: 2px 8px;
+            font-size: 12px;
+            cursor: pointer;
+        }
+        canvas {
+            border: 1px solid #ddd;
+            display: block;
+            margin: 20px auto;
+            background: white;
+        }
+        .metrics {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 15px;
+            margin: 20px 0;
+        }
+        .metric {
+            background: #e8f4f8;
+            padding: 15px;
+            border-radius: 4px;
+            text-align: center;
+        }
+        .metric-label {
+            font-size: 12px;
+            color: #666;
+            text-transform: uppercase;
+        }
+        .metric-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #2c3e50;
+            margin-top: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Constrained Semicircle Packing Problem</h1>
+
+        <div class="controls">
+            <div class="control-group">
+                <label for="xOffset">B X Offset:</label>
+                <input type="range" id="xOffset" min="0" max="4" step="0.01" value="1.5">
+                <div class="input-group">
+                    <input type="number" id="xOffsetInput" min="0" max="4" step="0.01" value="1.5">
+                    <div class="btn-group">
+                        <button id="btnUp">▲</button>
+                        <button id="btnDown">▼</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="metrics">
+            <div class="metric">
+                <div class="metric-label">B X Offset</div>
+                <div class="metric-value" id="metricOffset">1.50</div>
+            </div>
+            <div class="metric">
+                <div class="metric-label">C Angle (degrees)</div>
+                <div class="metric-value" id="metricAngle">--</div>
+            </div>
+            <div class="metric">
+                <div class="metric-label">Enclosing Radius</div>
+                <div class="metric-value" id="metricRadius">--</div>
+            </div>
+        </div>
+
+        <div class="metrics">
+            <div class="metric" style="grid-column: 1 / -1;">
+                <div class="metric-label">Packing Efficiency</div>
+                <div class="metric-value" id="metricEfficiency">--</div>
+            </div>
+        </div>
+
+        <canvas id="canvas" width="800" height="800"></canvas>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const xOffsetSlider = document.getElementById('xOffset');
+        const xOffsetInput = document.getElementById('xOffsetInput');
+        const btnUp = document.getElementById('btnUp');
+        const btnDown = document.getElementById('btnDown');
+
+        const scale = 150; // pixels per unit
+        const centerX = canvas.width / 2;
+        const centerY = canvas.height / 2;
+
+        function toCanvas(x, y) {
+            return {
+                x: centerX + x * scale,
+                y: centerY - y * scale
+            };
+        }
+
+        function drawSemicircle(cx, cy, radius, angle, color, label) {
+            const center = toCanvas(cx, cy);
+            const r = radius * scale;
+
+            ctx.save();
+            ctx.translate(center.x, center.y);
+            ctx.rotate(-angle); // negative because canvas Y is inverted
+
+            // Fill semicircle
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(0, 0, r, 0, Math.PI);
+            ctx.closePath();
+            ctx.fill();
+
+            // Outline
+            ctx.strokeStyle = '#333';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(0, 0, r, 0, Math.PI);
+            ctx.closePath();
+            ctx.stroke();
+
+            // Label
+            ctx.fillStyle = '#000';
+            ctx.font = 'bold 16px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText(label, 0, -10);
+
+            ctx.restore();
+        }
+
+        function drawCircle(cx, cy, radius, color, label) {
+            const center = toCanvas(cx, cy);
+            const r = radius * scale;
+
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 2;
+            ctx.setLineDash([5, 5]);
+            ctx.beginPath();
+            ctx.arc(center.x, center.y, r, 0, 2 * Math.PI);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            if (label) {
+                ctx.fillStyle = color;
+                ctx.font = '14px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText(label, center.x, center.y - r - 10);
+            }
+        }
+
+        function drawPoint(x, y, color, label) {
+            const p = toCanvas(x, y);
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 4, 0, 2 * Math.PI);
+            ctx.fill();
+
+            if (label) {
+                ctx.fillStyle = color;
+                ctx.font = '12px Arial';
+                ctx.textAlign = 'left';
+                ctx.fillText(label, p.x + 8, p.y - 8);
+            }
+        }
+
+        function calculateGeometry(bOffset) {
+            // A: center at (0, 0), straight side up (angle = 0)
+            const aX = 0;
+            const aY = 0;
+            const aAngle = 0;
+
+            // B: center at (bOffset, 0), straight side down (angle = π)
+            const bX = bOffset;
+            const bY = 0;
+            const bAngle = Math.PI;
+
+            // C: one corner at (-1, 0), straight side must touch B's straight side
+            // Corner of C at A's left corner: (-1, 0)
+            // We need to find the angle of C such that its straight side is tangent to B
+
+            // C's center is at distance 1 from (-1, 0) along the direction perpendicular to its straight side
+            // If C has angle θ (rotation of straight side), then:
+            // C center = (-1, 0) + 1 * (sin(θ), cos(θ))
+            // This is because the straight side points in direction θ, and the center is perpendicular to that
+
+            // The straight side of C is a line segment from C_center + (cos(θ), sin(θ)) to C_center - (cos(θ), sin(θ))
+            // The straight side of B is the line y = 0, from (bOffset - 1, 0) to (bOffset + 1, 0)
+
+            // For the straight sides to touch, the straight side of C must be tangent to the line y = 0
+            // This means the straight side of C must be on the line y = 0
+
+            // So C_center_y = 1 (the center must be at height 1 for the straight side to be at y = 0)
+            // C center = (-1 + 1*sin(θ), 1*cos(θ)) = (-1 + sin(θ), cos(θ))
+            // We need cos(θ) = 1, which means θ = 0... but that can't be right for all bOffset values.
+
+            // Let me reconsider: the straight side of C should be COLLINEAR with the straight side of B
+            // Both straight sides should lie on y = 0
+
+            // Actually, "straight side touching B" means they share the same line.
+            // For C's straight side to be on y = 0:
+            // C's center must be at y = 1 (radius above the line)
+            // And the angle must be such that the straight side faces down (angle = π)
+
+            // But C's corner must be at (-1, 0)
+            // If C has angle π and center at (cx, 1), then one endpoint of the diameter is at (cx - 1, 1)
+            // For this to touch (-1, 0)... that doesn't work.
+
+            // Let me reconsider the problem statement:
+            // "third one (C) with one corner touching the corner of A at (x=-1, y=0)"
+            // One CORNER of the semicircle (endpoint of straight side)
+
+            // "and it's straight side touching B"
+            // The straight side is in contact with B's straight side (both on y = 0)
+
+            // Wait, if C's straight side is on y = 0 and one corner is at (-1, 0),
+            // then C must have its center at some (cx, 1) with cx < -1 or cx > -1
+            // and the straight side runs along y = 0.
+
+            // But then C would need to be angled. Let me think differently:
+            // C has one corner at (-1, 0)
+            // C's straight side must touch B somewhere
+
+            // Perhaps "touching" means the straight edge of C intersects with the straight edge of B?
+            // Let's say C is rotated by angle θ from the horizontal.
+            // C's corner is at (-1, 0)
+            // C's center is at distance 1 from (-1, 0), perpendicular to the straight side
+
+            // If the straight side makes angle θ with the horizontal, then:
+            // C_center = (-1, 0) + (sin(θ), cos(θ))
+            // C_center = (-1 + sin(θ), cos(θ))
+
+            // The other corner of C is at:
+            // C_corner2 = C_center + (cos(θ), sin(θ))
+            // C_corner2 = (-1 + sin(θ) + cos(θ), cos(θ) + sin(θ))
+
+            // B's straight side goes from (bOffset - 1, 0) to (bOffset + 1, 0) along y = 0
+
+            // For C's straight side to touch B's straight side, they must intersect.
+            // C's straight side goes from (-1, 0) to C_corner2
+
+            // If both lie on y = 0, then C_corner2.y = 0
+            // cos(θ) + sin(θ) = 0
+            // tan(θ) = -1
+            // θ = -π/4 or 3π/4
+
+            // Let's try θ = 3π/4 (135 degrees)
+            // C_center = (-1 + sin(3π/4), cos(3π/4)) = (-1 + √2/2, -√2/2)
+
+            // Hmm, this gives a negative y for the center.
+
+            // Let me re-read: "straight side touching B" - maybe this means the straight sides
+            // are in contact (one point of contact) not necessarily collinear?
+
+            // Or perhaps the straight side of C is tangent to B's curved side?
+            // Or the straight side of C intersects with B's straight side at exactly one point?
+
+            // Let me assume: C's straight side (as a line segment) intersects B's straight side at one point.
+            // C is positioned such that:
+            // - One corner is at (-1, 0) (left corner of A)
+            // - The straight side intersects the line y = 0 at some point between bOffset - 1 and bOffset + 1
+
+            // C rotated by angle θ:
+            // Center: (-1 + sin(θ), cos(θ))
+            // Corner 1: (-1, 0)
+            // Corner 2: (-1 + sin(θ) + cos(θ), cos(θ) + sin(θ))
+
+            // For corner 2 to be on y = 0:
+            // cos(θ) + sin(θ) = 0 → θ = -π/4 (or 3π/4)
+
+            // Using θ = -π/4:
+            // sin(-π/4) = -√2/2, cos(-π/4) = √2/2
+            // Center: (-1 - √2/2, √2/2)
+            // Corner 2: (-1 - √2/2 + √2/2, 0) = (-1, 0)
+
+            // That gives both corners at the same point, which is wrong.
+
+            // Let me try a different interpretation:
+            // The straight side of C must pass through some point on B's straight side.
+            // C rotates around the point (-1, 0).
+
+            // For a given angle θ of C:
+            // C's center: (-1 + sin(θ), cos(θ))  [perpendicular to straight side, distance 1]
+            // C's straight side: line through (-1, 0) in direction (cos(θ), sin(θ))
+
+            // Wait, I think I have the geometry wrong. Let me be more careful.
+            // A semicircle with "straight side up" has the diameter horizontal at the top.
+            // If centered at origin with radius 1, the straight side goes from (-1, 0) to (1, 0),
+            // and the curved part is below (y < 0).
+
+            // So A: center (0, 0), diameter from (-1, 0) to (1, 0), curve goes down
+            // B: center (bOffset, 0), diameter from (bOffset-1, 0) to (bOffset+1, 0), "straight side down" means curve goes up
+
+            // C: "one corner touching the corner of A at (-1, 0)" - so one end of C's diameter is at (-1, 0)
+            // "straight side touching B" - C's diameter line touches B's diameter line
+
+            // Both diameters are on y = 0, so they're collinear!
+            // C's diameter: from (-1, 0) to some point (cx, 0)
+            // This must "touch" B's diameter: from (bOffset-1, 0) to (bOffset+1, 0)
+
+            // For them to touch, cx must be in [bOffset-1, bOffset+1]
+            // And C's other corner is at (cx, 0)
+            // C's center is at ((-1+cx)/2, 0)... but that means C is also flat on y=0?
+
+            // That can't be right. Let me reconsider what "straight side facing up/down" means.
+
+            // Perhaps "straight side facing up" means the normal to the straight side points up?
+            // So A has its diameter on y=0 and the curved part in the y>0 region?
+
+            // A: center (0, 0), curved part in y > 0, diameter on y = 0
+            // B: center (bOffset, 0), "straight side down" → curved part in y < 0, diameter on y = 0
+
+            // But then both are on the same line and they'd overlap.
+
+            // Let me try: "straight side facing up" means the straight side is at the top of the semicircle.
+            // A: center (0, 0), diameter from (-1, 1) to (1, 1), curved part for y < 1? No, that doesn't match "center at origin".
+
+            // I think the most sensible interpretation:
+            // - A: center (0, 0), flat edge along y=0 from (-1,0) to (1,0), curved part in upper half (y>0)
+            // - B: center (bOffset, 0), flat edge along y=0 from (bOffset-1,0) to (bOffset+1,0), curved part in lower half (y<0)
+            // - C: rotated at some angle, one corner at (-1, 0), and positioned so its flat edge touches B
+
+            // For C rotated by angle θ (measured from horizontal):
+            // - One corner (endpoint of diameter) at (-1, 0)
+            // - Center at (-1, 0) + perpendicular offset = (-1, 0) + 1*(sin(θ), -cos(θ))
+            //   [perpendicular to the diameter direction (cos(θ), sin(θ))]
+            // - Wait, if diameter is in direction (cos(θ), sin(θ)), then perpendicular is (-sin(θ), cos(θ))
+
+            // Let me use a clearer parameterization:
+            // - C's diameter makes angle θ with the x-axis
+            // - One end at (-1, 0)
+            // - Other end at (-1 + 2cos(θ), 2sin(θ))
+            // - Center at (-1 + cos(θ), sin(θ))
+            // - The curved part is perpendicular to the diameter
+
+            // For C's diameter (straight side) to intersect B's diameter (on y=0):
+            // The line from (-1, 0) to (-1 + 2cos(θ), 2sin(θ)) must intersect y=0
+            // It already passes through (-1, 0), so it's on y=0 when the other endpoint has y=0
+            // 2sin(θ) = 0 → θ = 0 or π
+
+            // But that would make C flat again.
+
+            // Maybe "touching" means something else. Perhaps C's straight edge is tangent to B somewhere?
+            // Or C's straight edge just touches (intersects at one point) some part of B?
+
+            // C's straight edge is tangent to B's curved part.
+            // B is a semicircle with center (bOffset, 0), radius 1, curved part in lower half (y < 0).
+            // C has one corner at (-1, 0) and is angled so its straight edge is tangent to B.
+            // C's curved part should be on the opposite side from A and B.
+
+            // If C's straight edge makes angle θ with x-axis, and one corner is at (-1, 0):
+            // - The other corner is at (-1 + 2cos(θ), 2sin(θ))
+            // - The center is at (-1 + cos(θ), sin(θ))
+            // - The curved part extends perpendicular to the straight edge
+
+            // For the straight edge line through (-1, 0) at angle θ:
+            // Distance from (bOffset, 0) to this line = 1 (tangent to B)
+            // sin(θ) * (bOffset + 1) = 1
+            // θ = arcsin(1 / (bOffset + 1))
+
+            // But we need the curved part to be on the far side (not overlapping A and B)
+            // The semicircle extends from the straight edge in the direction perpendicular to it
+            // We want it to extend in the negative perpendicular direction
+
+            // Actually, the angle parameter in drawSemicircle determines which side the curve is on
+            // We need to add π to flip C to the other side
+
+            let theta;
+            if (bOffset + 1 >= 1) {
+                theta = Math.asin(1 / (bOffset + 1));
+            } else {
+                theta = Math.PI / 2; // fallback
+            }
+
+            const cX = -1 + Math.cos(theta);
+            const cY = Math.sin(theta);
+            const cAngle = theta + Math.PI; // Add π to flip the semicircle to the other side
+
+            return {
+                a: { x: aX, y: aY, angle: aAngle },
+                b: { x: bX, y: bY, angle: bAngle },
+                c: { x: cX, y: cY, angle: cAngle },
+                cAngleDegrees: theta * 180 / Math.PI
+            };
+        }
+
+        function distance(p1, p2) {
+            return Math.sqrt((p1.x - p2.x) ** 2 + (p1.y - p2.y) ** 2);
+        }
+
+        function circleFrom2Points(p1, p2) {
+            return {
+                x: (p1.x + p2.x) / 2,
+                y: (p1.y + p2.y) / 2,
+                radius: distance(p1, p2) / 2
+            };
+        }
+
+        function circleFrom3Points(p1, p2, p3) {
+            const ax = p2.x - p1.x, ay = p2.y - p1.y;
+            const bx = p3.x - p1.x, by = p3.y - p1.y;
+            const c = ax * ax + ay * ay;
+            const d = bx * bx + by * by;
+            const e = ax * by - ay * bx;
+
+            if (Math.abs(e) < 1e-10) return circleFrom2Points(p1, p2);
+
+            const cx = p1.x + (by * c - ay * d) / (2 * e);
+            const cy = p1.y + (ax * d - bx * c) / (2 * e);
+            return { x: cx, y: cy, radius: distance({ x: cx, y: cy }, p1) };
+        }
+
+        function isInCircle(p, circle) {
+            return distance(p, circle) <= circle.radius + 1e-6; // Small absolute tolerance
+        }
+
+        function welzlHelper(points, boundary, n) {
+            if (n === 0 || boundary.length === 3) {
+                if (boundary.length === 0) return { x: 0, y: 0, radius: 0 };
+                if (boundary.length === 1) return { x: boundary[0].x, y: boundary[0].y, radius: 0 };
+                if (boundary.length === 2) return circleFrom2Points(boundary[0], boundary[1]);
+                return circleFrom3Points(boundary[0], boundary[1], boundary[2]);
+            }
+
+            const p = points[n - 1];
+            const circle = welzlHelper(points, boundary, n - 1);
+
+            if (isInCircle(p, circle)) {
+                return circle;
+            }
+
+            return welzlHelper(points, [...boundary, p], n - 1);
+        }
+
+        function calculateEnclosingCircle(geom) {
+            // Collect all points on semicircles first - use fine sampling
+            const allPoints = [];
+            const r = 1;
+            const semicircles = [geom.a, geom.b, geom.c];
+
+            semicircles.forEach(semi => {
+                for (let a = 0; a <= Math.PI; a += 0.02) {
+                    allPoints.push({
+                        x: semi.x + r * Math.cos(semi.angle + a),
+                        y: semi.y + r * Math.sin(semi.angle + a)
+                    });
+                }
+            });
+
+            // Find bounding box
+            let minX = allPoints[0].x, maxX = allPoints[0].x;
+            let minY = allPoints[0].y, maxY = allPoints[0].y;
+
+            allPoints.forEach(p => {
+                minX = Math.min(minX, p.x);
+                maxX = Math.max(maxX, p.x);
+                minY = Math.min(minY, p.y);
+                maxY = Math.max(maxY, p.y);
+            });
+
+            // Start with center of bounding box
+            let centerX = (minX + maxX) / 2;
+            let centerY = (minY + maxY) / 2;
+            let radius = 0;
+
+            allPoints.forEach(p => {
+                const dist = Math.sqrt((p.x - centerX) ** 2 + (p.y - centerY) ** 2);
+                radius = Math.max(radius, dist);
+            });
+
+            // Multi-scale optimization
+            const steps = [0.1, 0.05, 0.02, 0.01];
+
+            for (let stepSize of steps) {
+                let improved = true;
+                while (improved) {
+                    improved = false;
+
+                    for (let dx = -stepSize; dx <= stepSize; dx += stepSize) {
+                        for (let dy = -stepSize; dy <= stepSize; dy += stepSize) {
+                            if (dx === 0 && dy === 0) continue;
+
+                            const newCenterX = centerX + dx;
+                            const newCenterY = centerY + dy;
+                            let newRadius = 0;
+
+                            allPoints.forEach(p => {
+                                const dist = Math.sqrt((p.x - newCenterX) ** 2 + (p.y - newCenterY) ** 2);
+                                newRadius = Math.max(newRadius, dist);
+                            });
+
+                            if (newRadius < radius - 1e-6) {
+                                centerX = newCenterX;
+                                centerY = newCenterY;
+                                radius = newRadius;
+                                improved = true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            return { x: centerX, y: centerY, radius: radius };
+        }
+
+        function setValue(value) {
+            value = Math.max(0, Math.min(4, value));
+            xOffsetSlider.value = value;
+            xOffsetInput.value = value.toFixed(2);
+            update();
+        }
+
+        function update() {
+            const bOffset = parseFloat(xOffsetSlider.value);
+            document.getElementById('metricOffset').textContent = bOffset.toFixed(2);
+
+            const geom = calculateGeometry(bOffset);
+            const enclosing = calculateEnclosingCircle(geom);
+
+            // Update metrics
+            document.getElementById('metricAngle').textContent = geom.cAngleDegrees.toFixed(1) + '°';
+            document.getElementById('metricRadius').textContent = enclosing.radius.toFixed(3);
+
+            // Calculate packing efficiency
+            const semicircleArea = Math.PI / 2; // Area of one semicircle of radius 1
+            const totalArea = 3 * semicircleArea;
+            const enclosingArea = Math.PI * enclosing.radius ** 2;
+            const efficiency = (totalArea / enclosingArea * 100);
+            document.getElementById('metricEfficiency').textContent = efficiency.toFixed(2) + '%';
+
+            // Draw
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw enclosing circle
+            drawCircle(enclosing.x, enclosing.y, enclosing.radius, '#999', `R=${enclosing.radius.toFixed(3)}`);
+
+            // Draw semicircles
+            drawSemicircle(geom.a.x, geom.a.y, 1, geom.a.angle, 'rgba(255, 99, 71, 0.6)', 'A');
+            drawSemicircle(geom.b.x, geom.b.y, 1, geom.b.angle, 'rgba(99, 255, 71, 0.6)', 'B');
+            drawSemicircle(geom.c.x, geom.c.y, 1, geom.c.angle, 'rgba(99, 71, 255, 0.6)', 'C');
+
+            // Draw key points
+            drawPoint(-1, 0, '#f00', 'A corner');
+            drawPoint(geom.b.x - 1, 0, '#0f0', '');
+            drawPoint(geom.b.x + 1, 0, '#0f0', '');
+            drawPoint(enclosing.x, enclosing.y, '#999', 'Center');
+        }
+
+        xOffsetSlider.addEventListener('input', () => {
+            setValue(parseFloat(xOffsetSlider.value));
+        });
+
+        xOffsetInput.addEventListener('input', () => {
+            setValue(parseFloat(xOffsetInput.value));
+        });
+
+        btnUp.addEventListener('click', () => {
+            setValue(parseFloat(xOffsetSlider.value) + 0.01);
+        });
+
+        btnDown.addEventListener('click', () => {
+            setValue(parseFloat(xOffsetSlider.value) - 0.01);
+        });
+
+        update();
+    </script>
+</body>
+</html>
